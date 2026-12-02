@@ -7,6 +7,7 @@
 
 #include <tlRender/Core/Time.h>
 
+#include <tlRender/Timeline/CompareOptions.h>
 #include <tlRender/Timeline/TimeUnits.h>
 
 #include <ftk/UI/RowLayout.h>
@@ -107,6 +108,7 @@ namespace tl
             std::shared_ptr<ftk::Observer<OTIO_NS::TimeRange> > inOutRangeObserver;
             std::shared_ptr<ftk::Observer<std::string> > mediaReferenceKeyObserver;
             std::shared_ptr<ftk::ListObserver<std::shared_ptr<Timeline> > > compareObserver;
+            std::shared_ptr<ftk::Observer<CompareTime> > compareTimeObserver;
             std::shared_ptr<ftk::Observer<bool> > scrubObserver;
             std::shared_ptr<ftk::Observer<std::optional<OTIO_NS::RationalTime> > > timeScrubObserver;
             std::shared_ptr<ftk::Observer<std::optional<OTIO_NS::RationalTime> > > timeHoverObserver;
@@ -250,6 +252,7 @@ namespace tl
             p.inOutRangeObserver.reset();
             p.mediaReferenceKeyObserver.reset();
             p.compareObserver.reset();
+            p.compareTimeObserver.reset();
 
             p.player = player;
             p.compare = _getCompare();
@@ -284,6 +287,18 @@ namespace tl
                             p.compare = _getCompare();
                             _timelineUpdate();
                         }
+                    },
+                    ftk::ObserverAction::Suppress);
+
+                // Compared by timecode, the timelines line up by their
+                // times rather than by their starts.
+                p.compareTimeObserver = ftk::Observer<CompareTime>::create(
+                    p.player->observeCompareTime(),
+                    [this](CompareTime)
+                    {
+                        _offsetsUpdate();
+                        setSizeUpdate();
+                        setDrawUpdate();
                     },
                     ftk::ObserverAction::Suppress);
 
@@ -620,15 +635,31 @@ namespace tl
             _offsetsUpdate();
         }
 
+        OTIO_NS::RationalTime TimelineWidget::_getOffset(size_t index) const
+        {
+            FTK_P();
+            double out = index < p.offsets.size() ?
+                p.offsets[index].rescaled_to(1.0).value() :
+                0.0;
+            if (index > 0 &&
+                index - 1 < p.compare.size() &&
+                !p.timelines.has_value() &&
+                p.player &&
+                CompareTime::Absolute == p.player->getCompareTime())
+            {
+                out +=
+                    p.compare[index - 1]->getTimeRange().start_time().rescaled_to(1.0).value() -
+                    p.timeRange.start_time().rescaled_to(1.0).value();
+            }
+            return OTIO_NS::RationalTime(out, 1.0);
+        }
+
         void TimelineWidget::_offsetsUpdate()
         {
             FTK_P();
             for (size_t i = 0; i < p.timelineItems.size(); ++i)
             {
-                p.timelineItems[i]->setOffset(
-                    i < p.offsets.size() ?
-                    p.offsets[i] :
-                    OTIO_NS::RationalTime());
+                p.timelineItems[i]->setOffset(_getOffset(i));
             }
 
             // The ruler names the player's times, so it moves with the
@@ -805,61 +836,132 @@ namespace tl
             // same instant marked down the stack is what says where the
             // versions are being compared.
             const ftk::Box2I& g = p.scrollWidget->getGeometry();
-            if (!p.holes.empty())
+            // Dimmed and striped at 45 degrees, light and dark in turn, one
+            // of which stands out from any picture: where there is no frame.
+            // The lines are anchored to the timeline, not the region, so
+            // they do not crawl as it grows.
+            ftk::Color4F dim = event.style->getColorRole(ftk::ColorRole::Window);
+            dim.a = .35F;
+            const int spacing = std::max(2, p.border * 5);
+            ftk::LineOptions lineOptions;
+            lineOptions.width = std::max(1.F, p.border * 1.5F);
+            std::vector<std::pair<ftk::V2F, ftk::V2F> > light;
+            std::vector<std::pair<ftk::V2F, ftk::V2F> > dark;
+            const int origin = p.ruler->timeToPos(p.timeRange.start_time());
+            const auto stripes = [&](int x0, int x1, int y0, int y1)
             {
-                // Under the ruler, over the tracks: dimmed, and striped at
-                // 45 degrees light and dark in turn, one of which stands
-                // out from any picture.
-                const int y0 = std::max(g.min.y, p.ruler->getGeometry().max.y + 1);
-                const int y1 = g.max.y;
+                x0 = std::max(x0, g.min.x);
+                x1 = std::min(x1, g.max.x + 1);
+                y0 = std::max(y0, g.min.y);
+                y1 = std::min(y1, g.max.y);
                 const int h = y1 - y0 + 1;
-                ftk::Color4F dim = event.style->getColorRole(ftk::ColorRole::Window);
-                dim.a = .35F;
-                const int spacing = std::max(2, p.border * 5);
-                ftk::LineOptions lineOptions;
-                lineOptions.width = std::max(1.F, p.border * 1.5F);
-                std::vector<std::pair<ftk::V2F, ftk::V2F> > light;
-                std::vector<std::pair<ftk::V2F, ftk::V2F> > dark;
-                for (const auto& hole : p.holes)
+                if (x1 <= x0 || h <= 0)
+                    return;
+                event.render->drawRect(ftk::Box2I(x0, y0, x1 - x0, h), dim);
+                int k = (x0 - h - origin) / spacing - 1;
+                for (int xa = origin + k * spacing; xa < x1; xa += spacing, ++k)
                 {
-                    const int x0 = std::max(g.min.x, p.ruler->timeToPos(hole.start_time()));
-                    const int x1 = std::min(g.max.x, p.ruler->timeToPos(hole.end_time_exclusive()));
-                    if (x1 <= x0 || h <= 0)
-                        continue;
-                    event.render->drawRect(ftk::Box2I(x0, y0, x1 - x0, h), dim);
-                    // Lines from the bottom left up to the right, clipped
-                    // to the hole; anchored to the timeline, not the hole,
-                    // so they do not crawl as it grows.
-                    const int origin = p.ruler->timeToPos(p.timeRange.start_time());
-                    int k = (x0 - h - origin) / spacing - 1;
-                    for (int xa = origin + k * spacing; xa < x1; xa += spacing, ++k)
+                    float ax = static_cast<float>(xa);
+                    float ay = static_cast<float>(y1);
+                    float bx = static_cast<float>(xa + h);
+                    float by = static_cast<float>(y0);
+                    if (ax < x0)
                     {
-                        float ax = static_cast<float>(xa);
-                        float ay = static_cast<float>(y1);
-                        float bx = static_cast<float>(xa + h);
-                        float by = static_cast<float>(y0);
-                        if (ax < x0)
-                        {
-                            ay -= x0 - ax;
-                            ax = static_cast<float>(x0);
-                        }
-                        if (bx > x1)
-                        {
-                            by += bx - x1;
-                            bx = static_cast<float>(x1);
-                        }
-                        if (bx <= ax)
-                            continue;
-                        (k % 2 ? light : dark).push_back({ ftk::V2F(ax, ay), ftk::V2F(bx, by) });
+                        ay -= x0 - ax;
+                        ax = static_cast<float>(x0);
+                    }
+                    if (bx > x1)
+                    {
+                        by += bx - x1;
+                        bx = static_cast<float>(x1);
+                    }
+                    if (bx <= ax)
+                        continue;
+                    ((k % 2 + 2) % 2 ? light : dark).push_back({ ftk::V2F(ax, ay), ftk::V2F(bx, by) });
+                }
+            };
+            const int tracksTop = std::max(g.min.y, p.ruler->getGeometry().max.y + 1);
+
+            // Under the ruler, over the tracks: a hole in the sequence.
+            for (const auto& hole : p.holes)
+            {
+                stripes(
+                    p.ruler->timeToPos(hole.start_time()),
+                    p.ruler->timeToPos(hole.end_time_exclusive()),
+                    tracksTop,
+                    g.max.y);
+            }
+
+            // Comparing files of different lengths: each timeline striped
+            // where it has no frame to show beside the player's, and a line
+            // down all of them where one starts or ends, so where a picture
+            // goes blank is seen on the file being looked at too.
+            std::vector<int> edges;
+            int edgesTop = g.min.y;
+            if (p.timelineItems.size() > 1 && p.timeRange.duration().value() > 0.0)
+            {
+                const double rate = p.timeRange.duration().rate();
+                const OTIO_NS::RationalTime aStart = p.timeRange.start_time();
+                const OTIO_NS::RationalTime aEnd = p.timeRange.end_time_exclusive();
+                OTIO_NS::RationalTime farthest = aEnd;
+                edgesTop = p.timelineItems.front()->getGeometry().min.y;
+                for (size_t i = 1; i < p.timelineItems.size() && i - 1 < p.compare.size(); ++i)
+                {
+                    const OTIO_NS::RationalTime start =
+                        aStart + _getOffset(i).rescaled_to(rate);
+                    const OTIO_NS::RationalTime end =
+                        start + p.compare[i - 1]->getTimeRange().duration().rescaled_to(rate);
+                    farthest = std::max(farthest, end);
+                    const ftk::Box2I& row = p.timelineItems[i]->getGeometry();
+                    if (start > aStart)
+                    {
+                        const int x = p.ruler->timeToPos(start);
+                        stripes(p.ruler->timeToPos(aStart), x, row.min.y, row.max.y);
+                        edges.push_back(x);
+                    }
+                    if (end < aEnd)
+                    {
+                        const int x = p.ruler->timeToPos(end);
+                        stripes(x, p.ruler->timeToPos(aEnd), row.min.y, row.max.y);
+                        edges.push_back(x);
+                    }
+                    else if (end > aEnd)
+                    {
+                        edges.push_back(p.ruler->timeToPos(aEnd));
                     }
                 }
-                if (!light.empty())
+                if (farthest > aEnd)
                 {
-                    event.render->drawLines(light, ftk::Color4F(1.F, 1.F, 1.F, .55F), lineOptions);
+                    // The player's own runs out first.
+                    const ftk::Box2I& row = p.timelineItems.front()->getGeometry();
+                    stripes(
+                        p.ruler->timeToPos(aEnd),
+                        p.ruler->timeToPos(farthest),
+                        row.min.y,
+                        row.max.y);
                 }
-                if (!dark.empty())
+                for (int& x : edges)
                 {
-                    event.render->drawLines(dark, ftk::Color4F(0.F, 0.F, 0.F, .65F), lineOptions);
+                    x = std::clamp(x, g.min.x, g.max.x);
+                }
+            }
+            if (!light.empty())
+            {
+                event.render->drawLines(light, ftk::Color4F(1.F, 1.F, 1.F, .55F), lineOptions);
+            }
+            if (!dark.empty())
+            {
+                event.render->drawLines(dark, ftk::Color4F(0.F, 0.F, 0.F, .65F), lineOptions);
+            }
+            if (!edges.empty())
+            {
+                const int bottom = std::min(g.max.y, p.timelineItems.back()->getGeometry().max.y);
+                const int top = std::max(tracksTop, edgesTop);
+                for (int x : edges)
+                {
+                    event.render->drawRect(
+                        ftk::Box2I(x - p.border, top, p.border * 2, bottom - top + 1),
+                        ftk::Color4F(1.F, .75F, .2F));
                 }
             }
             if (!compareExact(p.inOutRange, p.timeRange) && p.inOutRange.duration().value() > 0.0)

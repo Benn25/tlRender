@@ -295,6 +295,12 @@ namespace tl
             void _labelsUpdate();
             void _offsetsUpdate();
 
+            //! Where a timeline is drawn: the offset it was given, and for
+            //! the player's comparison by timecode, how far its start is
+            //! from the player's, so a frame sits under the frame it is
+            //! shown with.
+            OTIO_NS::RationalTime _getOffset(size_t index) const;
+
             void _scrollUpdate();
             void _timelineUpdate();
 
