@@ -294,6 +294,12 @@ namespace tl
             FTK_P();
 
             _timeRange = timeRange;
+            if (player)
+            {
+                _contentOffset =
+                    timeline->getTimeRange().start_time().rescaled_to(1.0) -
+                    timeRange.start_time().rescaled_to(1.0);
+            }
             _scale = scale;
             _options = options;
             _displayOptions = displayOptions;
@@ -1281,6 +1287,7 @@ namespace tl
                 {
                     item.x =
                         (item.timeRange.start_time().rescaled_to(1.0).value() +
+                            _contentOffset.rescaled_to(1.0).value() +
                             _offset.rescaled_to(1.0).value()) * _scale;
                     item.w = item.timeRange.duration().rescaled_to(1.0).value() * _scale;
                 }

@@ -256,13 +256,18 @@ namespace tl
 
             p.player = player;
             p.compare = _getCompare();
+            // Before the timelines are laid out: each is placed from the
+            // start of the range played.
+            if (p.player)
+            {
+                p.timeRange = p.player->getTimeRange();
+            }
             p.scale = _getTimelineScale();
 
             _timelineUpdate();
 
             if (p.player)
             {
-                p.timeRange = p.player->getTimeRange();
 
                 p.inOutRangeObserver = ftk::Observer<OTIO_NS::TimeRange>::create(
                     p.player->observeInOutRange(),
@@ -644,12 +649,16 @@ namespace tl
             if (index > 0 &&
                 index - 1 < p.compare.size() &&
                 !p.timelines.has_value() &&
-                p.player &&
-                CompareTime::Absolute == p.player->getCompareTime())
+                p.player)
             {
-                out +=
-                    p.compare[index - 1]->getTimeRange().start_time().rescaled_to(1.0).value() -
-                    p.timeRange.start_time().rescaled_to(1.0).value();
+                // From the start of the range played, which may be before
+                // the player's own timeline when a file compared with it by
+                // timecode starts earlier: by timecode, where the compared
+                // file's own start falls; otherwise with the player's own.
+                const double start = CompareTime::Absolute == p.player->getCompareTime() ?
+                    p.compare[index - 1]->getTimeRange().start_time().rescaled_to(1.0).value() :
+                    p.player->getTimeline()->getTimeRange().start_time().rescaled_to(1.0).value();
+                out += start - p.timeRange.start_time().rescaled_to(1.0).value();
             }
             return OTIO_NS::RationalTime(out, 1.0);
         }
@@ -900,45 +909,34 @@ namespace tl
             int edgesTop = g.min.y;
             if (p.timelineItems.size() > 1 && p.timeRange.duration().value() > 0.0)
             {
+                // Each timeline against the range played, which takes in
+                // all of them: striped where it has nothing, with a line
+                // where it starts or ends inside the range.
                 const double rate = p.timeRange.duration().rate();
-                const OTIO_NS::RationalTime aStart = p.timeRange.start_time();
-                const OTIO_NS::RationalTime aEnd = p.timeRange.end_time_exclusive();
-                OTIO_NS::RationalTime farthest = aEnd;
+                const OTIO_NS::RationalTime rangeStart = p.timeRange.start_time();
+                const OTIO_NS::RationalTime rangeEnd = p.timeRange.end_time_exclusive();
                 edgesTop = p.timelineItems.front()->getGeometry().min.y;
-                for (size_t i = 1; i < p.timelineItems.size() && i - 1 < p.compare.size(); ++i)
+                for (size_t i = 0; i < p.timelineItems.size() && (0 == i || i - 1 < p.compare.size()); ++i)
                 {
-                    const OTIO_NS::RationalTime start =
-                        aStart + _getOffset(i).rescaled_to(rate);
+                    const auto& timeline = 0 == i ? p.player->getTimeline() : p.compare[i - 1];
+                    const OTIO_NS::RationalTime start = 0 == i ?
+                        timeline->getTimeRange().start_time().rescaled_to(rate) :
+                        rangeStart + _getOffset(i).rescaled_to(rate);
                     const OTIO_NS::RationalTime end =
-                        start + p.compare[i - 1]->getTimeRange().duration().rescaled_to(rate);
-                    farthest = std::max(farthest, end);
+                        start + timeline->getTimeRange().duration().rescaled_to(rate);
                     const ftk::Box2I& row = p.timelineItems[i]->getGeometry();
-                    if (start > aStart)
+                    if (start > rangeStart)
                     {
                         const int x = p.ruler->timeToPos(start);
-                        stripes(p.ruler->timeToPos(aStart), x, row.min.y, row.max.y);
+                        stripes(p.ruler->timeToPos(rangeStart), x, row.min.y, row.max.y);
                         edges.push_back(x);
                     }
-                    if (end < aEnd)
+                    if (end < rangeEnd)
                     {
                         const int x = p.ruler->timeToPos(end);
-                        stripes(x, p.ruler->timeToPos(aEnd), row.min.y, row.max.y);
+                        stripes(x, p.ruler->timeToPos(rangeEnd), row.min.y, row.max.y);
                         edges.push_back(x);
                     }
-                    else if (end > aEnd)
-                    {
-                        edges.push_back(p.ruler->timeToPos(aEnd));
-                    }
-                }
-                if (farthest > aEnd)
-                {
-                    // The player's own runs out first.
-                    const ftk::Box2I& row = p.timelineItems.front()->getGeometry();
-                    stripes(
-                        p.ruler->timeToPos(aEnd),
-                        p.ruler->timeToPos(farthest),
-                        row.min.y,
-                        row.max.y);
                 }
                 for (int& x : edges)
                 {

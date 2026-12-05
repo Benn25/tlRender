@@ -192,6 +192,9 @@ namespace tl
 
             OTIO_NS::TimeRange _timeRange;
             OTIO_NS::RationalTime _offset;
+            //! How far into the range played the player's own timeline
+            //! starts, when the range starts before it.
+            OTIO_NS::RationalTime _contentOffset;
             double _scale = 500.0;
             ItemOptions _options;
             DisplayOptions _displayOptions;

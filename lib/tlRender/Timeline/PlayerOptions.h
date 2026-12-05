@@ -9,6 +9,8 @@
 
 #include <ftk/Core/Memory.h>
 
+#include <optional>
+
 namespace tl
 {
     //! Timeline player cache options.
@@ -56,6 +58,12 @@ namespace tl
 
         //! Audio buffer frame count.
         size_t audioBufferFrameCount = 500;
+
+        //! The range played, when it is not the timeline's own: wider, to
+        //! reach the frames of the files compared with it that run on past
+        //! it, or start before it. Where the timeline has no frame there is
+        //! nothing of it to show. Its rate is the timeline's.
+        std::optional<OTIO_NS::TimeRange> timeRange;
 
         //! Timeout for muting the audio when playback stutters.
         std::chrono::milliseconds muteTimeout = std::chrono::milliseconds(500);

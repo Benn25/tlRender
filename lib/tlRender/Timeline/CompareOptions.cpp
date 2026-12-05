@@ -73,6 +73,37 @@ namespace tl
             }
             return out;
         }
+
+        //! The image information of a comparison: a file with no frame at
+        //! this time -- the range played takes in the frames of the others
+        //! where it has none -- is laid out as the first one that has a
+        //! frame. Laid out as nothing, it took every other with it: the
+        //! layouts start from the first file's size.
+        std::vector<ftk::ImageInfo> getInfos(
+            const CompareOptions& options,
+            const std::vector<VideoFrame>& videoFrame)
+        {
+            std::vector<ftk::ImageInfo> out = getInfos(videoFrame);
+            if (Compare::None != options.compare)
+            {
+                const auto valid = std::find_if(
+                    out.begin(),
+                    out.end(),
+                    [](const ftk::ImageInfo& value) { return value.size.isValid(); });
+                if (valid != out.end())
+                {
+                    const ftk::ImageInfo info = *valid;
+                    for (auto& i : out)
+                    {
+                        if (!i.size.isValid())
+                        {
+                            i = info;
+                        }
+                    }
+                }
+            }
+            return out;
+        }
     }
 
     std::vector<ftk::Box2I> getBounds(
@@ -213,7 +244,7 @@ namespace tl
         const AspectRatioOptions& aspectRatioOptions,
         const std::vector<VideoFrame>& videoFrame)
     {
-        return getBoxes(options, aspectRatioOptions, getInfos(videoFrame));
+        return getBoxes(options, aspectRatioOptions, getInfos(options, videoFrame));
     }
 
     ftk::Size2I getRenderSize(
@@ -253,7 +284,7 @@ namespace tl
         const AspectRatioOptions& aspectRatioOptions,
         const std::vector<VideoFrame>& videoFrame)
     {
-        return getRenderSize(options, aspectRatioOptions, getInfos(videoFrame));
+        return getRenderSize(options, aspectRatioOptions, getInfos(options, videoFrame));
     }
 
     bool isShown(Compare compare, size_t index)

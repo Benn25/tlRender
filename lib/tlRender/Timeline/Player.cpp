@@ -138,7 +138,7 @@ namespace tl
             }
             p.randomAccess = clips > 0 && images;
         }
-        p.timeRange = timeline->getTimeRange();
+        p.timeRange = playerOptions.timeRange.value_or(timeline->getTimeRange());
         p.sourceAudioInfo = timeline->getIOInfo().audio;
 
         // Create observables.
