@@ -147,6 +147,7 @@ namespace tl
         int64_t droppedPeak = 0;
         size_t droppedBase = 0;
         std::atomic<bool> droppedFramesReset{ true };
+        std::atomic<bool> frameSignatures{ false };
 
         // The wrap count the main thread last saw from the audio callback;
         // a change in it is what a loop looks like from here.
@@ -224,6 +225,7 @@ namespace tl
             std::optional<std::map<OTIO_NS::RationalTime, std::vector<VideoFrame> > > videoCacheExported;
             std::map<OTIO_NS::RationalTime, std::vector<VideoFrame> > videoCacheImport;
             std::vector<OTIO_NS::RationalTime> videoCacheRemove;
+            std::map<OTIO_NS::RationalTime, std::vector<float> > frameSignatures;
             std::condition_variable videoCacheCV;
             std::mutex mutex;
         };

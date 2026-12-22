@@ -89,7 +89,8 @@ namespace tl
                 Scroll,
                 InOutSet,
                 InOutStart,
-                InOutEnd
+                InOutEnd,
+                Scrub
             };
             struct MouseData
             {
@@ -99,6 +100,8 @@ namespace tl
                 ftk::V2I scrollPos;
                 OTIO_NS::RationalTime inOutAnchor;
                 bool inOutDragged = false;
+                OTIO_NS::RationalTime scrubPressTime;
+                Playback scrubPressPlayback = Playback::Stop;
             };
             MouseData mouse;
 
@@ -1102,6 +1105,17 @@ namespace tl
                 }
                 break;
             }
+            case Private::MouseMode::Scrub:
+            {
+                event.accept = true;
+                if (p.player)
+                {
+                    const OTIO_NS::RationalTime t = _frameAt(event.pos.x);
+                    p.timeScrub->setIfChanged(t);
+                    p.player->seek(t);
+                }
+                break;
+            }
             default: break;
             }
         }
@@ -1156,6 +1170,29 @@ namespace tl
             {
                 p.mouse.mode = Private::MouseMode::None;
             }
+            // Anywhere else over the timelines -- a compared file's, its
+            // name, between them -- the left button scrubs, as it does over
+            // the player's own.
+            if (Private::MouseMode::None == p.mouse.mode &&
+                p.itemOptions->get().inputEnabled &&
+                p.player &&
+                ftk::MouseButton::Left == event.button &&
+                0 == event.modifiers)
+            {
+                event.accept = true;
+                takeKeyFocus();
+                p.mouse.mode = Private::MouseMode::Scrub;
+                p.mouse.scrubPressTime = p.player->getCurrentTime();
+                p.mouse.scrubPressPlayback = p.player->getPlayback();
+                if (p.stopOnScrub->get())
+                {
+                    p.player->stop();
+                }
+                const OTIO_NS::RationalTime t = _frameAt(event.pos.x);
+                p.scrub->setIfChanged(true);
+                p.timeScrub->setIfChanged(t);
+                p.player->seek(t);
+            }
         }
 
         void TimelineWidget::mouseReleaseEvent(ftk::MouseClickEvent& event)
@@ -1166,6 +1203,16 @@ namespace tl
             {
                 // The first finger of a gesture was not scrolling.
                 p.scrollWidget->setScrollPos(p.mouse.scrollPos);
+            }
+            if (Private::MouseMode::Scrub == p.mouse.mode)
+            {
+                if (event.cancel && p.player)
+                {
+                    // Back to the frame, and playing if it was.
+                    p.player->seek(p.mouse.scrubPressTime);
+                    p.player->setPlayback(p.mouse.scrubPressPlayback);
+                }
+                p.scrub->setIfChanged(false);
             }
             // Shift and a click without a drag: the whole timeline again.
             if (Private::MouseMode::InOutSet == p.mouse.mode &&

@@ -5,6 +5,7 @@
 
 #include <algorithm>
 
+#include <tlRender/Timeline/FrameSignature.h>
 #include <tlRender/Timeline/Util.h>
 
 #include <ftk/Core/Context.h>
@@ -793,6 +794,21 @@ namespace tl
                         }
                     }
                     thread.frameBytes = std::max(thread.frameBytes, bytes);
+                }
+                // The signature for finding cuts, taken here because the
+                // frame is in memory now and never read for it again.
+                if (frameSignatures &&
+                    !videoFrameList.empty() &&
+                    !videoFrameList.front().layers.empty() &&
+                    videoFrameList.front().layers.front().image)
+                {
+                    auto signature = getFrameSignature(
+                        *videoFrameList.front().layers.front().image);
+                    if (!signature.empty())
+                    {
+                        std::unique_lock<std::mutex> lock(mutex.mutex);
+                        mutex.frameSignatures[time] = std::move(signature);
+                    }
                 }
                 thread.videoCache[time] = videoFrameList;
                 videoRequestsIt = thread.videoRequests.erase(videoRequestsIt);

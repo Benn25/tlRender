@@ -9,6 +9,7 @@ set(HEADERS
     ForegroundOptions.h
     IRender.h
     Init.h
+    FrameSignature.h
     Player.h
     PlayerOptions.h
     System.h
@@ -35,6 +36,7 @@ set(SOURCE
     ForegroundOptions.cpp
     IRender.cpp
     Init.cpp
+    FrameSignature.cpp
     Player.cpp
     PlayerAudio.cpp
     PlayerOptions.cpp

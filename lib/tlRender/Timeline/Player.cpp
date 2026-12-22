@@ -1048,6 +1048,20 @@ namespace tl
         return _p->cacheInfo;
     }
 
+    void Player::setFrameSignatures(bool value)
+    {
+        _p->frameSignatures = value;
+    }
+
+    std::map<OTIO_NS::RationalTime, std::vector<float> > Player::takeFrameSignatures()
+    {
+        FTK_P();
+        std::map<OTIO_NS::RationalTime, std::vector<float> > out;
+        std::unique_lock<std::mutex> lock(p.mutex.mutex);
+        out.swap(p.mutex.frameSignatures);
+        return out;
+    }
+
     void Player::clearCache()
     {
         FTK_P();

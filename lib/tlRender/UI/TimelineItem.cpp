@@ -930,6 +930,13 @@ namespace tl
         void TimelineItem::mousePressEvent(ftk::MouseClickEvent& event)
         {
             FTK_P();
+            // A timeline compared with the player's is not the player's to
+            // seek: left to the timeline widget, which scrubs from anywhere
+            // over the timelines, these included.
+            if (!p.player)
+            {
+                return;
+            }
             // A press on a bracket of the in/out range is the timeline
             // widget's, to drag it, rather than a seek.
             if (ftk::MouseButton::Left == event.button &&

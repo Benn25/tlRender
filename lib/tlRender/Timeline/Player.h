@@ -461,6 +461,16 @@ namespace tl
         //! Clear the cache.
         TL_TIMELINE_API void clearCache();
 
+        //! Take a signature of each frame as it comes into the cache (see
+        //! getFrameSignature()), to find the cuts with. Off by default: it
+        //! costs a little on every frame read.
+        TL_TIMELINE_API void setFrameSignatures(bool);
+
+        //! Take the signatures of the frames read since the last call, by
+        //! time: those of the first file, "A". A frame read again, its file
+        //! written over, comes again.
+        TL_TIMELINE_API std::map<OTIO_NS::RationalTime, std::vector<float> > takeFrameSignatures();
+
         ///@}
 
         //! Get the number of objects currenty instantiated.
